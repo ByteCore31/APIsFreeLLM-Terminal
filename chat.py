@@ -20,10 +20,11 @@ def width():return max(24,min(84,shutil.get_terminal_size().columns-5))
 def rule():print(ink('  '+'─'*width(),gray))
 def home():
     print()
-    print('  '+ink(' ◆  APIsFreeLLM 2.1 ','1;30;48;5;85')+ink('  /  free-ai',iris))
+    print('  '+ink(' ◆  APIsFreeLLM 2.2 ','1;30;48;5;85')+ink('  /  free-ai',iris))
     rule()
     print('  '+ink('/new')+'  Новый чат    '+ink('/chats')+'  Диалоги')
     print(ink('  Создай папку Demo  ·  Найди в интернете Python',iris))
+    print('  '+ink('/paste')+'  Многострочная вставка · Ctrl+V в окне')
     print('  '+ink('/project')+' Папка      '+ink('/search')+' Поиск')
     print('  '+ink('/file')+' Файл         '+ink('/help')+'   Команды')
     rule()
@@ -457,6 +458,7 @@ def save(p,old,new):
     print('Сохранено. Отмена: /undo')
 
 helptext="""
+/paste           Вставить многострочный текст одним сообщением
 /project путь    Рабочая папка чата (по умолчанию — Рабочий стол)
 /mkdir имя       Создать папку
 /files a,b | …   Изменить несколько файлов по заданию
@@ -473,6 +475,53 @@ helptext="""
 /clear           Очистить экран, сохранив чат
 /help            Команды
 /exit            Выход"""
+def compose():
+    import tkinter as tk
+    from tkinter.scrolledtext import ScrolledText
+    root=tk.Tk()
+    root.title('APIsFreeLLM  ·  Одно сообщение')
+    root.geometry('810x540')
+    root.minsize(540,340)
+    root.configure(bg='#18191d')
+    result=[]
+    tk.Label(root,text='Вставьте текст (Ctrl+V) или напишите сообщение. Enter — новая строка.',
+             bg='#18191d',fg='#85e5c4',font=('Segoe UI',11)).pack(anchor='w',padx=16,pady=12)
+    bar=tk.Frame(root,bg='#18191d')
+    bar.pack(side='bottom',fill='x',padx=16,pady=12)
+    status=tk.Label(bar,bg='#18191d',fg='#e8e8ed')
+    status.pack(side='left')
+    tk.Label(root,text='Текст уйдёт во внешний API и сохранится в истории. Уберите личные данные и ключи.',
+             bg='#18191d',fg='#ffdb90',wraplength=510,justify='left').pack(side='bottom',anchor='w',padx=16)
+    box=ScrolledText(root,undo=True,wrap='char',font=('Consolas',11),bg='#24262d',
+                     fg='#f3f4fa',insertbackground='white',padx=9,pady=8,relief='flat')
+    box.pack(fill='both',expand=True,padx=16,pady=(0,8))
+    def submit(event=None):
+        value=box.get('1.0','end-1c')
+        if value.strip():
+            result.append(value)
+            root.destroy()
+        return 'break'
+    def update(event=None):
+        if not box.edit_modified():return
+        box.edit_modified(False)
+        s=box.get('1.0','end-1c')
+        status.config(text=f'{len(s)} зн.  ·  {s.count(chr(10))+1} стр.')
+    tk.Button(bar,text='Отправить  Ctrl+Enter',command=submit,bg='#85e5c4',relief='flat',padx=12,pady=6).pack(side='right')
+    tk.Button(bar,text='Отмена',command=root.destroy,relief='flat',padx=10,pady=6).pack(side='right',padx=8)
+    box.bind('<<Modified>>',update)
+    box.bind('<Control-Return>',submit)
+    root.bind('<Escape>',lambda e:root.destroy())
+    root.after(100,box.focus_force)
+    root.mainloop()
+    return result[0] if result else None
+
+def send_text(q):
+    rows=list(db.execute('select q,r from messages where cid=? order by rowid desc limit 6',(cid,)))
+    msgs=[dict(role=k,content=v) for x,y in reversed(rows) for k,v in [('user',x),('assistant',strip_signature(y))]]
+    r=stream_answer(msgs+[dict(role='user',content=q)])
+    with db:db.execute('insert into messages values(?,?,?)',(cid,q,r))
+
+
 def main():
     global db,cid
     db=sqlite3.connect(base/'chats.sqlite3')
@@ -493,6 +542,12 @@ def main():
             title=db.execute('select title from chats where id=?',(cid,)).fetchone()[0]
             q=input(prompt(cid,title)).strip()
             if not q:continue
+            if q.lower()=='/paste':
+                draft=compose()
+                if draft:
+                    print('Отправлено на обработку:',len(draft),'знаков')
+                    send_text(draft)
+                continue
             cmd,_,arg=q.partition(' ')
             cmd=cmd.lower()
             if q.lower() in ('/exit','exit','выход'):break
@@ -519,11 +574,7 @@ def main():
             elif cmd=='/undo':undo()
             elif cmd.startswith('/'):menu()
             else:
-                rows=list(db.execute('select q,r from messages where cid=? order by rowid desc limit 6',(cid,)))
-                msgs=[dict(role=k,content=v) for x,y in reversed(rows) for k,v in [('user',x),('assistant',strip_signature(y))]]
-                r=stream_answer(msgs+[dict(role='user',content=q)])
-                with db:db.execute('insert into messages values(?,?,?)',(cid,q,r))
-
+                send_text(q)
         except (KeyboardInterrupt,EOFError):break
         except Exception as e:print('Ошибка:',clean(str(e)))
     db.close()

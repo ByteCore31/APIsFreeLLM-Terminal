@@ -110,3 +110,14 @@ with patch.object(chat,'ask',side_effect=fake),contextlib.redirect_stdout(out):
     assert chat.stream_answer([])=='Начало ответа'
 assert 'Semalt' not in out.getvalue() and out.getvalue().count('Начало ответа')==1
 print('PASS: SSE, incremental display before completion, split signature, interrupted response')
+
+with tempfile.TemporaryDirectory() as d:
+    chat.base=Path(d)
+    sample='/exit\n/new Example\n    abc\n\n'+('строка\n'*1500)
+    with patch('builtins.input',side_effect=['/paste','/paste','/exit']),patch.object(chat,'compose',side_effect=[None,sample]),patch.object(chat,'tools') as tools,patch.object(chat,'stream_answer',return_value='OK') as api,contextlib.redirect_stdout(io.StringIO()):
+        chat.main()
+        assert not tools.called and api.call_count==1 and api.call_args.args[0][-1]['content']==sample
+        with chat.sqlite3.connect(chat.base/'chats.sqlite3') as connection:
+            assert connection.execute('select q from messages').fetchall()==[(sample,)]
+        connection.close()
+print('PASS: paste, cancellation, literal commands, single message')
