@@ -82,3 +82,31 @@ with tempfile.TemporaryDirectory(dir=Path.home()) as d:
         else:raise AssertionError('local host')
 chat.base=realbase
 print('PASS: project, folders, natural input, batch, undo, approval, paths, network')
+import json
+def event(piece):
+    return ('data: '+json.dumps({'choices':[{'delta':{'content':piece}}]},ensure_ascii=False)+'\n').encode()
+out=io.StringIO()
+def fragments():
+    yield event('Тест')
+    yield event('овый ответ')
+    yield b'data: [DONE]\n'
+assert ''.join(chat.sse(fragments()))=='Тестовый ответ'
+try:list(chat.sse([event('обрыв')]))
+except ConnectionError:pass
+else:raise AssertionError('missing DONE')
+seen=chat.threading.Event()
+class Capture(io.StringIO):
+    def write(self,x):
+        if 'Начало' in x:seen.set()
+        return super().write(x)
+def fake(messages,send):
+    send('Начало')
+    assert seen.wait(2),'first chunk was buffered'
+    send(' ответа')
+    for ch in ' '+sig:send(ch)
+    return 'Начало ответа'
+out=Capture()
+with patch.object(chat,'ask',side_effect=fake),contextlib.redirect_stdout(out):
+    assert chat.stream_answer([])=='Начало ответа'
+assert 'Semalt' not in out.getvalue() and out.getvalue().count('Начало ответа')==1
+print('PASS: SSE, incremental display before completion, split signature, interrupted response')
