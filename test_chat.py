@@ -44,3 +44,10 @@ with patch('sys.stdout',new_callable=io.StringIO) as stream,patch.object(msvcrt,
         chat.answer('Сразу',True)
         assert not delay.called and 'Сразу' in stream.getvalue()
 print('PASS: typewriter, history, skip')
+sig='Привет! Я — Semalt FreeAI модель с сайта apisfreellm.com.'
+for raw in [sig+' Ответ', 'Ответ\n\n'+sig,'Ответ '+sig+' '+sig, sig+'\nОтвет\n'+sig]:
+    assert chat.strip_signature(raw)=='Ответ'
+for raw in ['Привет!','Цитата: «'+sig+'»','```\n'+sig+'\n```','Ответ\n']:
+    assert chat.strip_signature(raw)==raw
+assert chat.strip_signature(sig)==''
+print('PASS: intro, footer, repeated, quoted, code, empty')

@@ -77,12 +77,26 @@ def request(messages):
 
 def clean(s):
     return re.sub(r'[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]',lambda m:ascii(m[0])[1:-1],s)
+_signature = re.compile(
+    r'Привет!\s+Я\s*[—–-]\s*Semalt\s+FreeAI\s+модель\s+с\s+сайта\s+apisfreellm\.com\.?',re.I)
+
+def strip_signature(text):
+    # Only remove boilerplate at the edges, never quoted text or fenced examples.
+    while True:
+        prev=text
+        text=re.sub(r'^\s*'+_signature.pattern+r'(?=\s|$)\s*','',text,flags=re.I)
+        text=re.sub(r'(?<!\S)'+_signature.pattern+r'\s*\Z','',text,flags=re.I)
+        if text==prev:return text
+        text=text.rstrip()
+
 def ask(messages):
     data=json.dumps(dict(model='free-ai',messages=messages,stream=False)).encode()
     req=urllib.request.Request('https://api.apisfreellm.com/v1/chat/completions',data,{'Content-Type':'application/json','User-Agent':'TerminalChat/1.0'})
     with urllib.request.urlopen(req,timeout=100) as r:
         out=json.load(r)['choices'][0]['message']['content']
     if not isinstance(out,str) or not out.strip(): raise ValueError('Пустой ответ')
+    out=strip_signature(out)
+    if not out.strip(): raise ValueError('Сервис прислал только приветствие. Повторите запрос.')
     return out
 def confirm(prompt):
     return input(ink('  ? '+prompt+' [да/нет] ',gold)).strip().lower()=='да'
@@ -172,7 +186,7 @@ def main():
     home()
     def show(n=0):
         rows=list(db.execute('select q,r from messages where cid=? order by rowid desc limit ?',(cid,n or -1)))
-        for q,r in reversed(rows):print('\n  '+ink('Вы › ',iris)+clean(q));answer(r)
+        for q,r in reversed(rows):print('\n  '+ink('Вы › ',iris)+clean(q));answer(strip_signature(r) or '[Нет текста ответа]')
         return rows
     show(1)
     while True:
@@ -204,7 +218,7 @@ def main():
             elif cmd.startswith('/'):menu()
             else:
                 rows=list(db.execute('select q,r from messages where cid=? order by rowid desc limit 6',(cid,)))
-                msgs=[dict(role=k,content=v) for x,y in reversed(rows) for k,v in [('user',x),('assistant',y)]]
+                msgs=[dict(role=k,content=v) for x,y in reversed(rows) for k,v in [('user',x),('assistant',strip_signature(y))]]
                 r=request(msgs+[dict(role='user',content=q)])
                 with db:db.execute('insert into messages values(?,?,?)',(cid,q,r))
                 answer(r,animate=True)
