@@ -60,7 +60,7 @@ def answer(text,animate=False):
         if line.strip().startswith('```'):
             code=not code
             emit('  '+ink('╭─ '+(line.strip()[3:] or 'код') if code else '╰────',iris))
-        elif code:emit(ink('  │ ',iris)+line)
+        elif code:emit(line)
         elif line.startswith('#'):emit('  '+ink(line,'1;38;5;147'))
         else:emit('  '+re.sub(r'\x60([^\x60]+)\x60',lambda m:ink(m[0],gold),line))
 def prompt(i,t):
