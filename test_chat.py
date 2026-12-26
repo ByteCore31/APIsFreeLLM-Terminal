@@ -51,3 +51,34 @@ for raw in ['Привет!','Цитата: «'+sig+'»','```\n'+sig+'\n```','О�
     assert chat.strip_signature(raw)==raw
 assert chat.strip_signature(sig)==''
 print('PASS: intro, footer, repeated, quoted, code, empty')
+realbase=chat.base
+with tempfile.TemporaryDirectory(dir=Path.home()) as d:
+    root=Path(d)
+    chat.base=root/'data'
+    chat.base.mkdir()
+    with patch.object(chat,'desktop',return_value=root):
+        assert run('создай папку Demo','нет')[1]==0 and not (root/'Demo').exists()
+        run('создай на рабочем столе папку Demo','да','/project '+str(root/'Demo'))
+        f=root/'Demo'/'a.txt'
+        run('создай файл a.txt с текстом Привет','да')
+        assert f.read_text(encoding='utf8')=='Привет'
+        assert run('/files a.txt,b.txt | обнови','нет')[1]==0
+        assert run('измени файлы a.txt, b.txt: обнови','да','да','нет')[1]==2
+        assert f.read_text(encoding='utf8')=='ответ' and not (f.parent/'b.txt').exists()
+        run('/undo','да')
+        assert f.read_text(encoding='utf8')=='Привет'
+        with patch.object(chat.subprocess,'run') as ps:
+            run('/ps Get-Date','нет','/ps not-allowed')
+            assert not ps.called
+        with patch.object(chat,'fetch') as fetch:
+            run('/read https://example.com','нет','/search Python','нет')
+            assert not fetch.called
+        for rel in ['../bad.txt','C:/bad.txt','.git/config','test:extra']:
+            try:chat.local(rel,root)
+            except ValueError:pass
+            else:raise AssertionError(rel)
+        try:chat.fetch('https://127.0.0.1/')
+        except ValueError:pass
+        else:raise AssertionError('local host')
+chat.base=realbase
+print('PASS: project, folders, natural input, batch, undo, approval, paths, network')
